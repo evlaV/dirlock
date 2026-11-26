@@ -65,9 +65,11 @@
         job, status also contains:
 
         - `conversion` (s): One of `ongoing`, `deferred` or `interrupted`.
-          A `deferred` conversion has copied all the data and is waiting
-          for the owner of the home directory to log out before it can
-          commit, so it makes no further progress until then.
+          A `deferred` conversion is waiting for the owner of the home
+          directory to log out, so it makes no further progress until
+          then. It may have copied all the data already or not (see
+          the `deferred` option of ConvertDir), which is indicated
+          by the `progress` value (see ListConversions).
           An `interrupted` conversion can be resumed with ConvertDir.
         - `conversion-policy` (s): The policy ID of the conversion job.
 
@@ -108,6 +110,13 @@
         - `password` (s): The password or PIN of the protector.
           Alternatively, `password-fd` (h) can be used to pass the
           secret via a file descriptor. Both are mutually exclusive.
+
+        Optional keys:
+
+        - `deferred` (b): If @dir is a home directory and its owner is
+          logged in, don't copy anything until they log out: the job
+          checks the directory and is then deferred, with progress 0.
+          Default: false.
 
         @jobid: ID of the background conversion job.
 

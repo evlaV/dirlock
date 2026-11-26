@@ -123,6 +123,15 @@ fn get_kdf_iter(val: Option<NonZeroU32>) -> Option<NonZeroU32> {
     }
 }
 
+/// Extract an optional boolean value from an a{sv} options dict
+fn get_bool(options: &HashMap<String, Value<'_>>, key: &str, default: bool) -> zbus::fdo::Result<bool> {
+    match options.get(key) {
+        Some(Value::Bool(b)) => Ok(*b),
+        Some(_) => Err(Error::InvalidArgs(format!("'{key}' must be a boolean"))),
+        None => Ok(default),
+    }
+}
+
 /// Extract a required string value from an a{sv} options dict
 fn get_str(options: &HashMap<String, Value<'_>>, key: &str) -> zbus::fdo::Result<String> {
     match options.get(key) {
@@ -367,6 +376,7 @@ fn do_convert_dir(
     dir: &Path,
     pass: &[u8],
     protector_id: &str,
+    deferred: bool,
     ks: &Keystore,
 ) -> anyhow::Result<ConvertJob> {
     let protector_id = ProtectorId::from_str(protector_id)?;
@@ -384,7 +394,11 @@ fn do_convert_dir(
         None => bail!("Authentication failed"),
     };
 
-    ConvertJob::start(dir, &protector, key, ks)
+    if deferred {
+        ConvertJob::start_deferred(dir, &protector, key, ks)
+    } else {
+        ConvertJob::start(dir, &protector, key, ks)
+    }
 }
 
 /// Get the list of pending conversions.
@@ -801,8 +815,9 @@ impl DirlockDaemon {
     ) -> Result<u32> {
         let pass = get_secret(&options, "password")?;
         let protector = get_str(&options, "protector")?;
+        let deferred = get_bool(&options, "deferred", false)?;
         // Create a new ConvertJob and store it in self.jobs
-        let job = do_convert_dir(dir, &pass, &protector, &self.ks)
+        let job = do_convert_dir(dir, &pass, &protector, deferred, &self.ks)
             .map(Arc::new)
             .into_dbus()?;
         self.last_jobid += 1;
