@@ -663,10 +663,11 @@ fn test_mark_dirty_restarts_commit() -> Result<()> {
     assert!(ConvertJob::mark_dirty(path)?);
 
     // With the dirty flag set, commit() restarts the job.
-    // Note that UserManagerActive(true) would result in the job being
-    // deferred if the source was a home directory, but since that's not
-    // the case the job is directly restarted.
-    inject(Injected::UserManagerActive(true));
+    // Note that HomeOwnerActive(true) would result in the job being
+    // deferred if the source was a home directory, but it was injected
+    // after start() so that's not the case and the job is directly
+    // restarted.
+    inject(Injected::HomeOwnerActive(true));
     let CommitOutcome::Restarted(job) = job.commit()? else {
         bail!("dirty conversion job was not restarted");
     };
@@ -775,7 +776,7 @@ fn test_dirty_conversion_is_deferred() -> Result<()> {
     job.home_owner = Some(std::fs::metadata(path)?.uid());
 
     // Fake a login mid-conversion, marking the job dirty
-    inject(Injected::UserManagerActive(true));
+    inject(Injected::HomeOwnerActive(true));
     assert!(ConvertJob::mark_dirty(path)?);
 
     // commit() defers while the owner is active
@@ -797,7 +798,7 @@ fn test_dirty_conversion_is_deferred() -> Result<()> {
     assert!(matches!(conversion_status(path)?, ConversionStatus::Deferred(_)));
 
     // The owner logs out: commit() now restarts the copy
-    inject(Injected::UserManagerActive(false));
+    inject(Injected::HomeOwnerActive(false));
     let CommitOutcome::Restarted(job) = job.commit()? else {
         bail!("expected the conversion to be restarted after logout");
     };
@@ -809,7 +810,7 @@ fn test_dirty_conversion_is_deferred() -> Result<()> {
 
     // The owner logs in again before the restart finishes: the job must
     // defer once more rather than complete.
-    inject(Injected::UserManagerActive(true));
+    inject(Injected::HomeOwnerActive(true));
     assert!(ConvertJob::mark_dirty(path)?);
     let CommitOutcome::Deferred(job) = job.commit()? else {
         bail!("expected the conversion to be deferred after the second login");
@@ -820,7 +821,7 @@ fn test_dirty_conversion_is_deferred() -> Result<()> {
     assert!(matches!(conversion_status(path)?, ConversionStatus::Deferred(_)));
 
     // The owner logs out for good: commit() restarts once more
-    inject(Injected::UserManagerActive(false));
+    inject(Injected::HomeOwnerActive(false));
     let CommitOutcome::Restarted(job) = job.commit()? else {
         bail!("expected the conversion to be restarted after the second logout");
     };

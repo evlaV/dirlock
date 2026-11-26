@@ -29,9 +29,11 @@ pub enum Injected {
     /// the old workdir is gone, and the convertdb entry is still there.
     ConvertCommitAfterTrashRename,
     /// user_manager_active() returns this instead of querying systemd.
+    /// ConvertJob::home_owner_uid() treats any directory as the home
+    /// of its owner.
     /// Only constructed from tests, it's dead code in normal builds.
     #[allow(dead_code)]
-    UserManagerActive(bool),
+    HomeOwnerActive(bool),
 }
 
 /// Returns the currently injected condition, if any.

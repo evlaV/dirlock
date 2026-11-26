@@ -22,7 +22,7 @@ use crate::{
     Keystore,
     create_policy_data,
     fscrypt::{KeyStatus, PolicyKeyId},
-    inject::{check_injected_error, Injected},
+    inject::{check_injected_error, check_injected_value, Injected},
     protector::{Protector, ProtectorKey},
     unlock_dir_with_key,
     user_manager_active,
@@ -200,6 +200,9 @@ impl ConvertJob {
     fn home_owner_uid(dir: &Path) -> Result<Option<u32>> {
         use nix::unistd::{Uid, User};
         let uid = fs::symlink_metadata(dir)?.uid();
+        if let Some(Injected::HomeOwnerActive(_)) = check_injected_value() {
+            return Ok(Some(uid));
+        }
         let Some(user) = User::from_uid(Uid::from_raw(uid))? else {
             return Ok(None);
         };

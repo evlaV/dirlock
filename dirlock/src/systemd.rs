@@ -19,7 +19,7 @@ extern "C" {
 /// Returns `true` if systemd's user manager for the given uid
 /// is active (i.e. not completely offline).
 pub fn user_manager_active(uid: u32) -> Result<bool> {
-    if let Some(Injected::UserManagerActive(active)) = check_injected_value() {
+    if let Some(Injected::HomeOwnerActive(active)) = check_injected_value() {
         return Ok(active);
     }
     let mut state: *mut c_char = std::ptr::null_mut();
