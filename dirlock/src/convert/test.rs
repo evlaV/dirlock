@@ -842,6 +842,79 @@ fn test_dirty_conversion_is_deferred() -> Result<()> {
     Ok(())
 }
 
+// A deferred conversion of a home directory copies nothing while the
+// owner is logged in. After logout it is completed in a single pass.
+// If the owner is logged out from the beginning, the conversion
+// proceeds normally.
+#[test]
+fn test_deferred_start() -> Result<()> {
+    let Some(mntpoint) = get_mntpoint()? else { return Ok(()) };
+    let _shared = FS_LOCK.read().unwrap_or_else(|e| e.into_inner());
+    crate::init()?;
+
+    let ks_dir = TempDir::with_prefix("keystore")?;
+    let ks = Keystore::from_path(ks_dir.path());
+
+    // Create a directory with data
+    let dir = TempDir::with_prefix_in("convert", &mntpoint)?;
+    let path = dir.path();
+    std::fs::write(path.join("file.txt"), "hello")?;
+
+    // Create a protector
+    let (protector, protector_key) = make_test_protector(&ks)?;
+
+    // Pretend that the source is the home directory of a logged-in user
+    inject(Injected::HomeOwnerActive(true));
+    let job = ConvertJob::start_deferred(path, &protector, protector_key.clone(), &ks)?;
+    assert!(ConvertJob::flag_exists(&job.workdir, ConvertJob::DIRTY));
+
+    // The cloner finishes without copying anything
+    job.wait()?;
+    assert_eq!(job.progress(), 0);
+    assert!(dir_is_empty(&job.dstdir)?);
+
+    // commit() defers while the owner is active
+    let CommitOutcome::Deferred(job) = job.commit()? else {
+        bail!("expected the conversion to be deferred");
+    };
+    crate::ensure_unencrypted(path, &ks)?;
+    assert!(matches!(conversion_status(path)?, ConversionStatus::Deferred(_)));
+    assert_eq!(job.progress(), 0);
+
+    // The owner logs out: commit() starts the copy
+    inject(Injected::HomeOwnerActive(false));
+    let CommitOutcome::Restarted(job) = job.commit()? else {
+        bail!("expected the conversion to be restarted after logout");
+    };
+    assert!(!ConvertJob::flag_exists(&job.workdir, ConvertJob::DIRTY));
+    assert!(!ConvertJob::flag_exists(&job.workdir, ConvertJob::DEFERRED));
+
+    // Now the job can complete successfully
+    assert!(matches!(commit_and_clean(job)?, CommitOutcome::Committed(_, _)));
+
+    // The directory is encrypted with the data intact.
+    let encrypted_dir = EncryptedDir::open(path, &ks, LockState::Unlocked)?;
+    assert_eq!(std::fs::read_to_string(path.join("file.txt"))?, "hello");
+    assert!(matches!(conversion_status(path)?, ConversionStatus::None));
+    encrypted_dir.lock(RemoveKeyUsers::CurrentUser)?;
+
+    // With the owner logged out the data is copied right away
+    inject(Injected::HomeOwnerActive(false));
+    let dir = TempDir::with_prefix_in("convert", &mntpoint)?;
+    let path = dir.path();
+    std::fs::write(path.join("file.txt"), "hello")?;
+    let job = ConvertJob::start_deferred(path, &protector, protector_key, &ks)?;
+    assert!(!ConvertJob::flag_exists(&job.workdir, ConvertJob::DIRTY));
+    assert!(matches!(commit_and_clean(job)?, CommitOutcome::Committed(_, _)));
+    clear_injected();
+
+    let encrypted_dir = EncryptedDir::open(path, &ks, LockState::Unlocked)?;
+    assert_eq!(std::fs::read_to_string(path.join("file.txt"))?, "hello");
+    encrypted_dir.lock(RemoveKeyUsers::CurrentUser)?;
+
+    Ok(())
+}
+
 // Restart a conversion but modify a source file keeping its size and
 // mtime. This verifies that rsync is run with --checksum and detects
 // these changes.
