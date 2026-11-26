@@ -5,7 +5,7 @@
  */
 
 mod cloner;
-use cloner::DirectoryCloner;
+use cloner::{CloneMode, DirectoryCloner};
 
 use anyhow::{anyhow, bail, Result};
 use nix::fcntl;
@@ -305,8 +305,14 @@ impl ConvertJob {
         }
 
         // Check if the dirty flag is set (by the code above, or by a
-        // previous run).
-        let verify_content = Self::flag_exists(&workdir, Self::DIRTY);
+        // previous run) and set clone_mode accordingly.
+        // If the conversion is dirty (e.g. resumed after the user
+        // was active), verify the content.
+        let clone_mode = if Self::flag_exists(&workdir, Self::DIRTY) {
+            CloneMode::Verify
+        } else {
+            CloneMode::Copy
+        };
 
         // A job that crashed while deferred leaves its flag behind.
         // This one is about to copy, so clear it.
@@ -358,9 +364,7 @@ impl ConvertJob {
 
         // Copy the source directory inside the encrypted directory.
         // This will encrypt the data in the process.
-        // If the conversion is dirty (e.g. resumed after the user
-        // was active), verify the content.
-        let cloner = DirectoryCloner::start(&dirs.src, &dstdir, verify_content)?;
+        let cloner = DirectoryCloner::start(&dirs.src, &dstdir, clone_mode)?;
 
         Ok(Self { dirs, cloner, keyid, _lockfile, dstdir, workdir, home_owner })
     }
@@ -521,13 +525,13 @@ impl ConvertJob {
                 return Ok(CommitOutcome::Deferred(self));
             }
             // User inactive: clear the flags and restart a cloner with
-            // verify_content=true. The previous (partial) clone is
+            // CloneMode::Verify. The previous (partial) clone is
             // unreliable because the user was active while it happened.
             // The job goes back from deferred to ongoing.
             Self::remove_flag(&self.workdir, Self::DIRTY)?;
             Self::remove_flag(&self.workdir, Self::DEFERRED)?;
             drop(db); // We can release the global lock already
-            self.cloner = DirectoryCloner::start(&self.dirs.src, &self.dstdir, true)?;
+            self.cloner = DirectoryCloner::start(&self.dirs.src, &self.dstdir, CloneMode::Verify)?;
             return Ok(CommitOutcome::Restarted(self));
         }
 

@@ -31,6 +31,16 @@ use std::{
 use crate::config::Config;
 use crate::util;
 
+/// What [`DirectoryCloner::start()`] does
+pub enum CloneMode {
+    /// Copy the files, comparing them by mtime and size (`rsync`)
+    Copy,
+    /// Copy the files, comparing them by content (`rsync --checksum`)
+    Verify,
+    /// Validate the directories and finish without copying anything
+    ValidateOnly,
+}
+
 /// A background process that clones a directory with all its contents
 pub struct DirectoryCloner {
     state: Arc<ClonerState>,
@@ -51,12 +61,8 @@ impl DirectoryCloner {
     /// This returns immediately, the copy happens in the background.
     /// The source directory is checked for encrypted subdirectories
     /// and cross-filesystem mounts before starting the copy.
-    ///
-    /// If `verify_content` is `true`, files are compared by content
-    /// rather than by mtime+size. Use when `dst` is already a partial
-    /// clone of `src` but the original contents might have changed.
     pub fn start(src: impl AsRef<Path>, dst: impl AsRef<Path>,
-                 verify_content: bool) -> Result<Self> {
+                 mode: CloneMode) -> Result<Self> {
         // Canonicalize src and check if it's the root directory
         let src = src.as_ref().canonicalize()?;
         if src.parent().is_none() {
@@ -82,7 +88,7 @@ impl DirectoryCloner {
         std::thread::spawn(move || {
             // An error here means that rsync didn't even start,
             // so save it and set state.finished = true.
-            let status = Self::run(&state2, src, dst, dst_fd, verify_content);
+            let status = Self::run(&state2, src, dst, dst_fd, mode);
             *state2.exit_status.lock().unwrap() = Some(status);
             state2.finished.store(true, Relaxed);
             state2.condvar.notify_all();
@@ -94,9 +100,13 @@ impl DirectoryCloner {
     /// Validate the directories, then launch rsync and monitor it.
     /// Called from the background thread.
     fn run(state: &ClonerState, src: PathBuf, dst: PathBuf, dst_fd: File,
-           verify_content: bool) -> Result<ExitStatus> {
+           mode: CloneMode) -> Result<ExitStatus> {
         // Validate the source directory and check free space on the destination
         let entries = Self::validate_dirs(state, &src, &dst)?;
+
+        if matches!(mode, CloneMode::ValidateOnly) {
+            return Ok(ExitStatus::default());
+        }
 
         let mut dst = dst.into_os_string();
         dst.push(std::path::MAIN_SEPARATOR_STR);
@@ -111,7 +121,7 @@ impl DirectoryCloner {
             // With %b rsync prints the line *after* transferring the file:
             // https://github.com/RsyncProject/rsync/blob/v3.4.4/rsync.1.md?plain=1#L3207
             .args(["-ii", "--out-format=%i%b"])
-            .args(verify_content.then_some("--checksum"))
+            .args(matches!(mode, CloneMode::Verify).then_some("--checksum"))
             .args([OsStr::new("./"), &dst])
             .current_dir(&src)
             .stdout(Stdio::piped())
