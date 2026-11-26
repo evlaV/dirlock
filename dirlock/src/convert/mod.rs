@@ -66,8 +66,9 @@ pub enum ConversionStatus {
     None,
     /// A live job is copying data
     Ongoing(PolicyKeyId),
-    /// A live job has copied the data but cannot commit yet because
-    /// the owner of the home directory is still logged in
+    /// A live job cannot commit yet because the owner of the home
+    /// directory is still logged in. Its progress is 0 if it is
+    /// waiting to start copying and 100 if the data is copied.
     Deferred(PolicyKeyId),
     /// No live job, and the source is still unencrypted
     Interrupted(PolicyKeyId),
@@ -243,6 +244,18 @@ impl ConvertJob {
     /// Start a new asynchronous job to convert `dir` to an encrypted folder
     pub fn start(dir: &Path, protector: &Protector, protector_key: ProtectorKey,
                  ks: &Keystore) -> Result<Self> {
+        Self::start_job(dir, protector, protector_key, ks, false)
+    }
+
+    /// Like [`ConvertJob::start()`], but if `dir` is a home directory
+    /// whose owner is logged in, don't copy anything until they log out.
+    pub fn start_deferred(dir: &Path, protector: &Protector, protector_key: ProtectorKey,
+                          ks: &Keystore) -> Result<Self> {
+        Self::start_job(dir, protector, protector_key, ks, true)
+    }
+
+    fn start_job(dir: &Path, protector: &Protector, protector_key: ProtectorKey,
+                 ks: &Keystore, deferred: bool) -> Result<Self> {
         let dirs = Self::get_src_dir_data(dir)?;
 
         // Conversion jobs require valid UTF-8 paths
@@ -297,10 +310,12 @@ impl ConvertJob {
         // completely logged out, mark the conversion dirty.
         // If the owner logs in later during the conversion, the dirty
         // flag is set by the PAM module.
+        let mut validate_only = false;
         if let Some(uid) = home_owner {
             let active = user_manager_active(uid).unwrap_or(true);
             if active {
                 Self::create_flag(&workdir, Self::DIRTY)?;
+                validate_only = deferred;
             }
         }
 
@@ -308,14 +323,16 @@ impl ConvertJob {
         // previous run) and set clone_mode accordingly.
         // If the conversion is dirty (e.g. resumed after the user
         // was active), verify the content.
-        let clone_mode = if Self::flag_exists(&workdir, Self::DIRTY) {
+        let clone_mode = if validate_only {
+            CloneMode::ValidateOnly
+        } else if Self::flag_exists(&workdir, Self::DIRTY) {
             CloneMode::Verify
         } else {
             CloneMode::Copy
         };
 
         // A job that crashed while deferred leaves its flag behind.
-        // This one is about to copy, so clear it.
+        // This one is not waiting for logout yet, so clear it.
         Self::remove_flag(&workdir, Self::DEFERRED)?;
 
         // Release the global lock
