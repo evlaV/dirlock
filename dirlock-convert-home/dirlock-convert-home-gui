@@ -65,13 +65,12 @@ This will make an encrypted copy of your files and then replace the
 original ones with the encrypted versions. This process needs enough
 free space on disk and it can take a long time.
 
-The encryption will start immediately and you can keep using the
-desktop session, but the encryption will not be complete until you log
-out and wait for the process to finish.
-
-You will see a progress bar on the login screen, and you will be
-notified once your data is encrypted. After that, you can use your
-system normally with the $secret that you are about to choose.
+You can start the encryption now or when you log out, but it will only
+finish after you log out. You will see a progress bar on the login
+screen, and you will be notified once your data is encrypted. After
+that, you can use your system normally with the $secret that you are
+about to choose. If you log in before that, the encryption will need
+you to log out again.
 
 It is recommended to open this tool again when your home is encrypted
 in order to set up a recovery key.
@@ -120,8 +119,26 @@ later without having to re-encrypt your data." || rc=$?
         fi
     fi
 
+    rc=0
+    kdialog --title "$TITLE" --yes-label "Start when I log out" \
+        --no-label "Start now" --yesnocancel \
+"When do you want to start the encryption?
+
+- Start when I log out (recommended): this is the fastest option. Your
+files are copied in a single pass, while nobody is using them.
+
+- Start now: your files are copied while you keep using this session,
+but everything has to be checked again after you log out, so the whole
+process takes longer." || rc=$?
+    case $rc in
+        0) start_now= ;;
+        1) start_now=--start-now ;;
+        *) exit 0 ;;
+    esac
+
     out=$(printf '%s\n' "$pass" |
-          run_helper convert --password-stdin --protector-type "$ptype") || fail
+          run_helper convert --password-stdin --protector-type "$ptype" \
+                     $start_now) || fail
     if [ "$ptype" = tpm2 ]; then
         out="$out
 
@@ -205,6 +222,14 @@ case $state in
     ongoing)
         show_progress
         confirm_action "Stop" "Your home directory is being encrypted.
+
+If you stop it, the encryption can be resumed or discarded later.
+Your files are not affected." || exit 0
+        stop_encryption
+        ;;
+    pending)
+        show_progress
+        confirm_action "Stop" "The encryption of your home directory will start when you log out.
 
 If you stop it, the encryption can be resumed or discarded later.
 Your files are not affected." || exit 0

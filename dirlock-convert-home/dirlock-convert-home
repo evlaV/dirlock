@@ -202,7 +202,13 @@ def home_state(status):
 
 
 def cmd_status(dirlock, pw, home, status, args):
-    print(home_state(status))
+    state = home_state(status)
+    # A deferred conversion with no progress has not started copying
+    if state == "deferred":
+        for conv in dirlock.ListConversions():
+            if str(conv.get("dir")) == home and conv.get("progress") == 0:
+                state = "pending"
+    print(state)
 
 
 def cmd_convert(dirlock, pw, home, status, args):
@@ -226,10 +232,16 @@ def cmd_convert(dirlock, pw, home, status, args):
                                            args.protector_type,
                                            args.password_stdin)
 
-    jobid = dirlock.ConvertDir(home, {"protector": protector,
-                                      "password-fd": secret_fd(password)})
-    print(f"Encrypting {home} in the background, job {jobid}.\n"
-          f"This can take a while, and the last step needs you to log out.")
+    # Unless asked otherwise, don't copy while the user is logged in:
+    # the data would have to be checked again after logging out.
+    dirlock.ConvertDir(home, {"protector": protector,
+                              "password-fd": secret_fd(password),
+                              "deferred": dbus.Boolean(not args.start_now)})
+    if args.start_now:
+        print(f"Encrypting {home} in the background.\n"
+              f"This can take a while, and the last step needs you to log out.")
+    else:
+        print(f"The encryption of {home} will start when you log out.")
 
 
 def cmd_recovery_add(dirlock, pw, home, status, args):
@@ -302,6 +314,10 @@ def main():
                              help="what protects a new encryption: a password, "
                                   "or the TPM with a PIN (default: "
                                   "%(default)s). Ignored when resuming")
+            cmd.add_argument("--start-now", action="store_true",
+                             help="start copying the data right away rather "
+                                  "than after logging out, which is slower "
+                                  "overall")
     sub.add_parser("recovery-remove", help="remove the recovery key")
     sub.add_parser("stop", help="stop an encryption in progress")
     sub.add_parser("discard", help="discard an interrupted encryption")

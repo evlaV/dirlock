@@ -38,6 +38,7 @@ DEFAULT_STATE_FILE = "/run/dirlock-progress/state.json"
 LABEL_RUNNING = "Encrypting the data"
 LABEL_VERIFYING = "Verifying the encrypted data"
 LABEL_DEFERRED = "Waiting for the user to log out to finish encrypting the data"
+LABEL_PENDING = "Waiting for the user to log out to start encrypting the data"
 LABEL_DONE = "All data has been encrypted successfully. You can now log in"
 LABEL_FAILED = "Unexpected error encrypting the data"
 LABEL_CANCELLED = "The encryption has been cancelled"
@@ -213,21 +214,33 @@ class ConversionMonitor:
         path = str(path)
         if not self.is_ours(path) or self.dir is None:
             return
-        # The directory changed while it was being copied. We have to
-        # copy it again, so the progress starts from zero, with a
-        # different label this time.
+        # A pending job starts copying now. Otherwise the directory
+        # changed while it was being copied, so the copy is verified.
+        # Either way the progress starts from zero.
         log.info("the conversion of %s was restarted", path)
-        self.label = LABEL_VERIFYING
+        self.label = LABEL_RUNNING if self.label == LABEL_PENDING else LABEL_VERIFYING
         self.write_state(0, self.label)
 
     def on_job_deferred(self, jobid, path):
         path = str(path)
-        if not self.is_ours(path) or self.dir is None:
+        if not self.is_ours(path):
             return
         # The conversion is deferred until the user logs out.
+        # With no progress it has not started copying yet.
+        # A deferred start emits no JobProgress, so this may be the
+        # first signal that we get from it.
         log.info("the conversion of %s is waiting for the user to log out", path)
-        self.label = LABEL_DEFERRED
-        self.write_state(-1, self.label)
+        try:
+            obj = self.bus.get_object(BUS_NAME, OBJECT_PATH)
+            progress = dbus.Interface(obj, INTERFACE).JobStatus(jobid)
+        except dbus.DBusException as e:
+            log.warning("cannot get the progress of job %d: %s", jobid, e)
+            progress = None
+        self.label = LABEL_PENDING if progress == 0 else LABEL_DEFERRED
+        if self.dir is None:
+            self.attach(path, -1)
+        else:
+            self.write_state(-1, self.label)
 
     def on_name_owner_changed(self, name, old_owner, new_owner):
         if not new_owner:
@@ -266,14 +279,14 @@ class ConversionMonitor:
             log.warning("%d conversions are running, following %s",
                         len(live), path)
         deferred = conv.get("status") == "deferred"
-        if deferred:
-            self.label = LABEL_DEFERRED
         if "progress" in conv:
             progress = int(conv["progress"])
         else:
             # Not managed by dirlockd, so it reports no progress. Being
             # deferred means the copy is already done, so 100 is right.
             progress = 100 if deferred else 0
+        if deferred:
+            self.label = LABEL_PENDING if progress == 0 else LABEL_DEFERRED
         self.attach(path, progress)
 
     def on_terminate(self):
