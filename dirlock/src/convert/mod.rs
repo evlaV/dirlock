@@ -146,7 +146,7 @@ pub fn convert_dir(dir: &Path, protector: &Protector, protector_key: ProtectorKe
             CommitOutcome::Deferred(j) => {
                 // The user is still logged in, we have to wait.
                 job = j;
-                println!("Conversion deferred: waiting for user to log out...");
+                println!("Conversion deferred: waiting for the owner to log out...");
                 job.wait_until_idle()?;
             }
         }

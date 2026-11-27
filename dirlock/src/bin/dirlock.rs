@@ -737,7 +737,7 @@ fn cmd_convert(args: &ConvertArgs, ks: &Keystore) -> Result<()> {
         ConversionStatus::Ongoing(_) | ConversionStatus::Deferred(_) =>
             bail!("This directory is already being encrypted"),
         ConversionStatus::Interrupted(id) => {
-            println!("Will resume encryption of partially encrypted directory.");
+            println!("Will resume the interrupted encryption of {}.", args.dir.display());
             if args.protector_type.is_some() || args.protector_name.is_some() || args.user.is_some() {
                 bail!("Cannot set protector options when resuming an interrupted conversion");
             }
