@@ -31,28 +31,33 @@ const PAM_PRELIM_CHECK   : c_int = 0x4000;
 // module to try to authenticate this
 
 /// Authentication data to store in the PAM context.
-/// This contains the protector key to unlock the user's home directory.
+/// This contains the protector key that can be used to unlock the
+/// user's home directory or change a protector password.
 #[derive(Clone)]
-struct AuthData(ProtectorKey);
+struct AuthData(Option<ProtectorKey>);
 
 impl AuthData {
-    /// Name for the Pam::send_data() function
-    const PAM_NAME: &str = "dirlock_authdata";
+    /// Name used by pam_open_session()
+    const SESSION: &str = "dirlock_session_key";
+    /// Name used by pam_chauthtok()
+    const CHAUTHTOK: &str = "dirlock_chauthtok_key";
 
-    fn new(protkey: ProtectorKey) -> Self {
-        AuthData(protkey)
-    }
-
-    fn protector_key(&self) -> &ProtectorKey {
-        &self.0
-    }
-
-    /// Store a [`ProtectorKey`] in the PAM session so it can later be
-    /// used to unlock the home directory in `pam_open_session()`.
-    fn store_in_session(pamh: &Pam, protkey: ProtectorKey) -> Result<()> {
-        let authtok_data = AuthData::new(protkey);
-        unsafe { pamh.send_data(Self::PAM_NAME, authtok_data)? };
+    /// Store a [`ProtectorKey`] in the PAM handle so it can later be retrieved
+    fn store(pamh: &Pam, name: &str, protkey: ProtectorKey) -> Result<()> {
+        let data = AuthData(Some(protkey));
+        unsafe { pamh.send_data(name, data)? };
         Ok(())
+    }
+
+    /// Retrieve a [`ProtectorKey`] from the PAM handle, removing it from there
+    fn take(pamh: &Pam, name: &str) -> Option<ProtectorKey> {
+        let data : Result<Self> = unsafe { pamh.retrieve_data(name) };
+        let key = data.ok().and_then(|d| d.0);
+        if key.is_some() {
+            // Remove the old data from the PAM module
+            unsafe { let _ = pamh.send_data(name, AuthData(None)); }
+        }
+        key
     }
 }
 
@@ -146,7 +151,7 @@ fn try_recovery_key(pamh: &Pam, dir: &EncryptedDir, pass: Option<&[u8]>) -> Resu
     };
     if let Ok(key) = RecoveryKey::from_ascii_bytes(pass) {
         if recovery.unwrap_key(key.protector_key()).is_some() {
-            AuthData::store_in_session(pamh, key.into_protector_key())?;
+            AuthData::store(pamh, AuthData::SESSION, key.into_protector_key())?;
             return Ok(true);
         }
     }
@@ -244,7 +249,7 @@ fn do_authenticate(pamh: Pam) -> Result<()> {
         // Check if the password can unlock the home directory (but don't actually unlock it)
         match p.protector.unwrap_key(pass) {
             Ok(Some(protkey)) => {
-                return AuthData::store_in_session(&pamh, protkey);
+                return AuthData::store(&pamh, AuthData::SESSION, protkey);
             },
             Ok(None) => log_notice(&pamh, format!("authentication failure; user={user} protector={protid}")),
             Err(e) => log_warning(&pamh, format!("authentication failure; user={user} protector={protid} error={e}")),
@@ -276,31 +281,33 @@ fn do_chauthtok(pamh: Pam, flags: PamFlags) -> Result<()> {
     let ks = Keystore::default();
     let user = get_user(&pamh)?;
     let mut homedir = get_home_data(&pamh, user, &ks)?;
-    let rhost = get_rhost(&pamh);
 
-    // Get only the protectors that are available and can be updated
-    let prots : Vec<_> = homedir.protectors.usable.iter_mut().filter(|p| {
-        p.protector.can_change_password() && p.protector.is_available() &&
-        p.protector.get_prompt(rhost).is_ok()
-    }).collect();
-
-    if prots.is_empty() {
-        let _ = pamh.conv(Some("No available protectors."), PamMsgStyle::ERROR_MSG);
-        log_notice(&pamh, format!("cannot change password; no available protectors; user={user}"));
-        return Err(PamError::AUTH_ERR);
-    }
-
-    // Get the current password
-    let pass = pamlib::get_oldauthtok(&pamh).map(|p| p.to_bytes())?;
-
-    // Check that the current password is correct.
-    // Do it only at the preliminary check step because we'll anyway
-    // have to do it again later when we actually change the password.
+    // At the preliminary check step we look for a protector
+    // that can be unlocked with the current password.
+    // If we find it, we store the protector key so we
+    // don't have to unlock it again later.
     if flags.bits() & PAM_PRELIM_CHECK != 0 {
+        let rhost = get_rhost(&pamh);
+
+        // Get only the protectors that are available and can be updated
+        let prots : Vec<_> = homedir.protectors.usable.iter_mut().filter(|p| {
+            p.protector.can_change_password() && p.protector.is_available() &&
+                p.protector.get_prompt(rhost).is_ok()
+        }).collect();
+
+        if prots.is_empty() {
+            let _ = pamh.conv(Some("No available protectors."), PamMsgStyle::ERROR_MSG);
+            log_notice(&pamh, format!("cannot change password; no available protectors; user={user}"));
+            return Err(PamError::AUTH_ERR);
+        }
+
+        // Get the current password
+        let pass = pamlib::get_oldauthtok(&pamh).map(|p| p.to_bytes())?;
+
         for p in prots {
             match p.protector.unwrap_key(pass) {
                 Ok(None) => (),
-                Ok(Some(_)) => return Ok(()),
+                Ok(Some(protkey)) => return AuthData::store(&pamh, AuthData::CHAUTHTOK, protkey),
                 Err(e) => {
                     let protid = &p.protector.id;
                     log_warning(&pamh, format!("authentication failure; user={user} protector={protid} error={e}"));
@@ -311,12 +318,16 @@ fn do_chauthtok(pamh: Pam, flags: PamFlags) -> Result<()> {
         return Err(PamError::AUTH_ERR);
     }
 
+    // Retrieve the protector key previously stored at the preliminary check
+    let protkey = AuthData::take(&pamh, AuthData::CHAUTHTOK);
+
     // If we don't receive PAM_UPDATE_AUTHTOK at this point then something is wrong
     if flags.bits() & PAM_UPDATE_AUTHTOK == 0 {
         return Err(PamError::ABORT);
     }
 
-    // Get the new pasword
+    // Get the old and new passwords
+    let pass = pamlib::get_oldauthtok(&pamh).map(|p| p.to_bytes())?;
     let newpass = pamh.get_authtok(None)?
         .map(|p| p.to_bytes())
         .ok_or(PamError::AUTHTOK_ERR)?;
@@ -337,20 +348,21 @@ fn do_chauthtok(pamh: Pam, flags: PamFlags) -> Result<()> {
         return Err(PamError::AUTHTOK_ERR);
     }
 
-    // Change the password
-    // TODO: instead of repeating the same loop, store in the session
-    // the matching protector.
-    for p in prots {
-        match dirlock::update_protector_password(&mut p.protector, pass, newpass, &ks) {
-            Ok(false) => (),
-            Ok(true) => {
-                let protid = &p.protector.id;
+    let Some(protkey) = protkey else {
+        log_warning(&pamh, format!("error retrieving auth token for user {user}"));
+        return Err(PamError::AUTHTOK_ERR);
+    };
+    let protid = protkey.get_id();
+    if let Some(p) = homedir.protectors.usable.iter_mut().find(|p| p.protector.id == protid) {
+        // Change the password
+        match dirlock::wrap_and_save_protector_key(&mut p.protector, protkey, newpass, &ks) {
+            Ok(()) => {
                 log_notice(&pamh, format!("password changed for user {user}, protector={protid}"));
                 return Ok(());
             },
             Err(e) => {
-                let protid = &p.protector.id;
                 log_warning(&pamh, format!("error changing password; user={user} protector={protid} error={e}"));
+                return Err(PamError::AUTH_ERR);
             },
         }
     }
@@ -362,6 +374,7 @@ fn do_chauthtok(pamh: Pam, flags: PamFlags) -> Result<()> {
 fn do_open_session(pamh: Pam) -> Result<()> {
     let ks = Keystore::default();
     let user = get_user(&pamh)?;
+    let protkey = AuthData::take(&pamh, AuthData::SESSION);
 
     // If a conversion is in progress for this user's home, mark it as
     // dirty and let them log in (the directory is still unencrypted
@@ -387,11 +400,11 @@ fn do_open_session(pamh: Pam) -> Result<()> {
         return Ok(());
     }
     // Otherwise we need to unlock it using the protector key stored in the session
-    let Ok(data) : Result<AuthData> = (unsafe { pamh.retrieve_data(AuthData::PAM_NAME) }) else {
+    let Some(protkey) = protkey else {
         log_warning(&pamh, format!("error retrieving auth token from session for user {user}"));
         return Err(PamError::SESSION_ERR);
     };
-    match homedir.unlock_with_protkey(data.protector_key()) {
+    match homedir.unlock_with_protkey(&protkey) {
         Ok(true) => {
             log_info(&pamh, format!("session opened for user {user}; home unlocked"));
             Ok(())
