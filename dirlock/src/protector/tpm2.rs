@@ -176,6 +176,16 @@ impl Tpm2Protector {
         Context::new(TctiNameConf::from_str(tcti)?)
             .map_err(|e| anyhow!("Unable to access the TPM at {tcti}: {e}"))
     }
+
+    /// Returns an error if the TPM is in lockout mode
+    fn ensure_not_locked(&self) -> Result<()> {
+        let s = get_status(Some(self.get_tcti_conf()))?;
+        if s.in_lockout {
+            bail!("The TPM is locked, wait up to {} seconds before trying again",
+                  s.lockout_interval);
+        }
+        Ok(())
+    }
 }
 
 #[cfg(feature = "tpm2")]
@@ -188,6 +198,7 @@ impl ProtectorBackend for Tpm2Protector {
 
     /// Wraps `prot_key` with `pass`. This generates a new random Salt.
     fn wrap_key(&mut self, mut prot_key: ProtectorKey, pass: &[u8]) -> Result<()> {
+        self.ensure_not_locked()?;
         let mut ctx = self.create_context()?;
         let primary_key = create_primary_key(&mut ctx)?;
         let salt = Salt::new_random();
@@ -219,6 +230,7 @@ impl ProtectorBackend for Tpm2Protector {
             (Some(iv), Some(hmac)) => {
                 let (auth, enc_key) = derive_auth_value_and_key(pass, &self.salt, &self.kdf);
                 let Ok(data) = unseal_data(ctx, primary_key, public, private, auth) else {
+                    self.ensure_not_locked()?;
                     return Ok(None);
                 };
                 let mut prot_key = ProtectorKey::try_from(data.value())?;
@@ -235,6 +247,7 @@ impl ProtectorBackend for Tpm2Protector {
             (None, None) => {
                 let auth = derive_auth_value_v1(pass, &self.salt, &self.kdf);
                 let Ok(data) = unseal_data(ctx, primary_key, public, private, auth) else {
+                    self.ensure_not_locked()?;
                     return Ok(None);
                 };
                 Ok(Some(ProtectorKey::try_from(data.value())?))
