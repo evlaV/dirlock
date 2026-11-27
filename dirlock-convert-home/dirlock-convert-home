@@ -281,7 +281,7 @@ def cmd_stop(dirlock, pw, home, status, args):
 def cmd_discard(dirlock, pw, home, status, args):
     if home_state(status) != "interrupted":
         fail(f"{home} has no interrupted encryption")
-    dirlock.RemoveConversion(home)
+    dirlock.DiscardConversion(home)
     print(f"The interrupted encryption of {home} has been discarded. "
           "Your files have not been modified.")
 
