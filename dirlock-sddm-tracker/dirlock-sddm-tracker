@@ -41,7 +41,7 @@ LABEL_DEFERRED = "Waiting for the user to log out to finish encrypting the data"
 LABEL_PENDING = "Waiting for the user to log out to start encrypting the data"
 LABEL_DONE = "All data has been encrypted successfully. You can now log in"
 LABEL_FAILED = "Unexpected error encrypting the data"
-LABEL_CANCELLED = "The encryption has been cancelled"
+LABEL_CANCELLED = "The encryption has been stopped"
 
 log = logging.getLogger("dirlock-sddm-tracker")
 

@@ -54,7 +54,8 @@ encrypt() {
     ptype=password
     if [ "$1" = resume ]; then
         pass=$(kdialog --title "$TITLE" --password \
-            "Enter the $secret that you chose when the encryption started.") || exit 0
+            "Enter the $secret that you chose when the encryption started.<br><br>
+If you are then asked to authenticate, use your current login password.") || exit 0
     else
         kdialog --title "$TITLE" --warningcontinuecancel \
 "You are about to encrypt your home directory.
@@ -62,22 +63,18 @@ encrypt() {
 THIS FEATURE IS EXPERIMENTAL
 
 This will make an encrypted copy of your files and then replace the
-original ones with the encrypted versions. This process needs enough
-free space on disk and it can take a long time.
+original ones. It needs enough free space on disk and it can take a
+long time.
 
-You can start the encryption now or when you log out, but it will only
-finish after you log out. You will see a progress bar on the login
-screen, and you will be notified once your data is encrypted. After
-that, you can use your system normally with the $secret that you are
-about to choose. If you log in before that, the encryption will need
-you to log out again.
+The encryption finishes after you log out, and you will see its
+progress on the login screen. Once it is finished, you will need
+your new $secret to log in. Until then, use your current
+password whenever you are asked to authenticate.
 
-It is recommended to open this tool again when your home is encrypted
-in order to set up a recovery key.
+When it is done, open this tool again to set up a recovery key.
 
-No data is lost if the machine is rebooted before the encryption is
-finished. After a reboot, you can use this tool again to resume or
-cancel the process." || exit 0
+If the machine is rebooted before the encryption is finished, no data
+is lost and you can use this tool to resume or discard it." || exit 0
 
         if $have_tpm; then
             rc=0
@@ -111,7 +108,10 @@ later without having to re-encrypt your data." || rc=$?
         if [ "$ptype" = tpm2 ]; then credential=PIN; else credential=password; fi
 
         pass=$(kdialog --title "$TITLE" --password \
-            "Choose a $credential for your home directory.") || exit 0
+            "Choose a new $credential for your home directory. It can be the
+same as your current password.<br><br>
+Until the encryption is finished, keep using your current password
+whenever you are asked to authenticate.") || exit 0
         pass2=$(kdialog --title "$TITLE" --password "Repeat the $credential") || exit 0
         if [ "$pass" != "$pass2" ]; then
             kdialog --title "$TITLE" --error "The ${credential}s do not match."
@@ -127,9 +127,10 @@ later without having to re-encrypt your data." || rc=$?
 - Start when I log out (recommended): this is the fastest option. Your
 files are copied in a single pass, while nobody is using them.
 
-- Start now: your files are copied while you keep using this session,
-but everything has to be checked again after you log out, so the whole
-process takes longer." || rc=$?
+- Start now: your files are copied in the background while you keep
+using this session normally, for as long as you like. The encryption is
+finished the next time you log out, but everything has to be checked
+again then, so the whole process takes longer." || rc=$?
     case $rc in
         0) start_now= ;;
         1) start_now=--start-now ;;
