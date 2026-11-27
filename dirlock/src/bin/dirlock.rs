@@ -1175,7 +1175,7 @@ fn cmd_tpm2_test(ks: &Keystore) -> Result<()> {
     let opts = ProtectorOptsBuilder::new()
         .with_name(String::from(pass))
         .with_type(Some(ProtectorType::Tpm2))
-        .with_kdf_iter(get_kdf_iter(None))
+        .with_kdf_iter(NonZeroU32::new(1))
         .build()?;
     let (protector, protector_key) =
         dirlock::create_protector(opts, pass.as_bytes(), CreateOpts::CreateOnly, ks)?;
