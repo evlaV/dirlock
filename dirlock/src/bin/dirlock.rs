@@ -1250,11 +1250,11 @@ fn cmd_status(args: &StatusArgs, ks: &Keystore) -> Result<()> {
                 }
                 Ok(ConversionStatus::Deferred(id)) => {
                     println!("Deferred conversion, policy {id}");
-                    println!("The conversion will resume once the owner logs out");
+                    println!("The conversion will continue once the owner logs out");
                 }
                 Ok(ConversionStatus::Interrupted(id)) => {
                     println!("Interrupted conversion, policy {id}");
-                    println!("Type 'dirlock convert {}' to restart it", dir.display());
+                    println!("Type 'dirlock convert {}' to resume it", dir.display());
                 }
                 Err(e) => {
                     println!("Check for ongoing conversions failed: {e}");
