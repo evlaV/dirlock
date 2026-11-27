@@ -1068,6 +1068,7 @@ async fn main() -> anyhow::Result<()> {
 }
 
 #[cfg(test)]
+#[allow(clippy::bool_assert_comparison)]
 mod tests {
     // These tests cannot defer a job: a TempDir is nobody's passwd home,
     // and inject.rs is #[cfg(test)] so HomeOwnerActive is ignored here.
