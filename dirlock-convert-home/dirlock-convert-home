@@ -173,10 +173,9 @@ def setup_tpm():
     Print only a warning if this fails: the TPM then keeps its own defaults.
     TODO: this is still incomplete.
     """
+    if not os.path.exists("/dev/tpmrm0"):
+        return
     try:
-        if subprocess.run(["dirlock", "admin", "tpm2-test"],
-                          capture_output=True).returncode != 0:
-            return
         subprocess.run([TPM2_DICT_SETUP, "31", "600"],
                        capture_output=True, check=True)
     except (OSError, subprocess.CalledProcessError):
