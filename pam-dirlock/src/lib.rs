@@ -302,8 +302,8 @@ fn do_chauthtok(pamh: Pam, flags: PamFlags) -> Result<()> {
                 Ok(None) => (),
                 Ok(Some(_)) => return Ok(()),
                 Err(e) => {
-                    log_warning(&pamh, format!("authentication failure; user={user} error={e}"));
-                    return Err(PamError::AUTH_ERR);
+                    let protid = &p.protector.id;
+                    log_warning(&pamh, format!("authentication failure; user={user} protector={protid} error={e}"));
                 },
             }
         }
@@ -338,6 +338,8 @@ fn do_chauthtok(pamh: Pam, flags: PamFlags) -> Result<()> {
     }
 
     // Change the password
+    // TODO: instead of repeating the same loop, store in the session
+    // the matching protector.
     for p in prots {
         match dirlock::update_protector_password(&mut p.protector, pass, newpass, &ks) {
             Ok(false) => (),
@@ -347,13 +349,13 @@ fn do_chauthtok(pamh: Pam, flags: PamFlags) -> Result<()> {
                 return Ok(());
             },
             Err(e) => {
-                log_warning(&pamh, format!("error changing password; user={user}, error={e}"));
-                return Err(PamError::AUTH_ERR);
+                let protid = &p.protector.id;
+                log_warning(&pamh, format!("error changing password; user={user} protector={protid} error={e}"));
             },
         }
     }
 
-    log_warning(&pamh, format!("password for user {user} changed by another process"));
+    log_warning(&pamh, format!("unable to change the password for user {user}"));
     Err(PamError::AUTH_ERR)
 }
 
