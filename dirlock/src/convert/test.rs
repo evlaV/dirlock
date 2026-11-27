@@ -252,7 +252,7 @@ fn test_convert_with_encrypted_subdir() -> Result<()> {
     drop(job);
 
     // The source is untouched and the conversion can be discarded
-    remove_conversion(path, &ks)?.purge()?;
+    discard_conversion(path, &ks)?.purge()?;
     assert!(matches!(conversion_status(path)?, ConversionStatus::None));
     crate::ensure_unencrypted(path, &ks)?;
     assert_eq!(std::fs::read_to_string(path.join("file.txt"))?, "hello");
@@ -453,7 +453,7 @@ fn test_crash_after_exchange() -> Result<()> {
     assert!(ConvertDb::load(&dirs.base)?.get(&dirs.src_rel).is_some());
 
     // And since the conversion is finished it cannot be discarded either.
-    assert!(remove_conversion(path, &ks).is_err());
+    assert!(discard_conversion(path, &ks).is_err());
 
     // cleanup() would clean the whole trash dir, affecting other
     // tests, so drop this conversion's leftovers by hand.
@@ -469,10 +469,10 @@ fn test_crash_after_exchange() -> Result<()> {
 }
 
 // A conversion that will never be finished can be discarded with
-// remove_conversion(): the encrypted copy, the convertdb entry and the
+// discard_conversion(): the encrypted copy, the convertdb entry and the
 // policy are removed, and the source directory is left untouched.
 #[test]
-fn test_remove_conversion() -> Result<()> {
+fn test_discard_conversion() -> Result<()> {
     let Some(mntpoint) = get_mntpoint()? else { return Ok(()) };
     let _shared = FS_LOCK.read().unwrap_or_else(|e| e.into_inner());
     crate::init()?;
@@ -493,7 +493,7 @@ fn test_remove_conversion() -> Result<()> {
     let dirs = ConvertJob::get_src_dir_data(path)?;
 
     // A running conversion cannot be discarded
-    assert!(remove_conversion(path, &ks).is_err());
+    assert!(discard_conversion(path, &ks).is_err());
 
     // Cancel it, leaving it in an interrupted state
     job.cancel()?;
@@ -503,9 +503,9 @@ fn test_remove_conversion() -> Result<()> {
     assert!(workdir.exists());
     assert!(ks.load_policy_data(&keyid).is_ok());
 
-    // remove_conversion() leaves the encrypted copy in the trash dir
+    // discard_conversion() leaves the encrypted copy in the trash dir
     // and it's up to us to remove it using trash.purge().
-    let trash = remove_conversion(path, &ks)?;
+    let trash = discard_conversion(path, &ks)?;
     let trash_target = dirs.base.join(ConvertJob::TRASHDIR).join(keyid.to_string());
     assert!(trash_target.exists());
     trash.purge()?;
@@ -522,7 +522,7 @@ fn test_remove_conversion() -> Result<()> {
     assert_eq!(std::fs::read_to_string(path.join("file.txt"))?, "hello");
 
     // There is nothing left to discard
-    assert!(remove_conversion(path, &ks).is_err());
+    assert!(discard_conversion(path, &ks).is_err());
 
     Ok(())
 }
@@ -530,9 +530,9 @@ fn test_remove_conversion() -> Result<()> {
 // If someone manually removes the work directory but keeps the
 // convertdb entry and its policy then cleanup() won't touch anything
 // because the conversion is actually resumable.
-// Test that remove_conversion() can get rid of it correctly.
+// Test that discard_conversion() can get rid of it correctly.
 #[test]
-fn test_remove_conversion_without_workdir() -> Result<()> {
+fn test_discard_conversion_without_workdir() -> Result<()> {
     let Some(mntpoint) = get_mntpoint()? else { return Ok(()) };
     let _shared = FS_LOCK.read().unwrap_or_else(|e| e.into_inner());
     crate::init()?;
@@ -560,10 +560,10 @@ fn test_remove_conversion_without_workdir() -> Result<()> {
     assert!(ConvertDb::load(&dirs.base)?.get(&dirs.src_rel).is_some());
     assert!(ks.load_policy_data(&keyid).is_ok());
 
-    // The conversion can be removed correctly. Here trash.purge()
+    // The conversion can be discarded correctly. Here trash.purge()
     // does not remove the trashed workdir because there is none, but
     // it can still remove the base directories.
-    let trash = remove_conversion(path, &ks)?;
+    let trash = discard_conversion(path, &ks)?;
     trash.purge()?;
     assert!(matches!(conversion_status(path)?, ConversionStatus::None));
     assert!(ConvertDb::load(&dirs.base)?.get(&dirs.src_rel).is_none());

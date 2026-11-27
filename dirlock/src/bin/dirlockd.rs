@@ -41,9 +41,9 @@ use dirlock::{
         ConversionStatus,
         ConvertJob,
         conversion_status,
+        discard_conversion,
         ensure_not_filesystem_root,
         list_all_conversions,
-        remove_conversion,
     },
     protector::{
         Protector,
@@ -859,11 +859,11 @@ impl DirlockDaemon {
         do_list_conversions(&self.jobs).into_dbus()
     }
 
-    async fn remove_conversion(
+    async fn discard_conversion(
         &self,
         dir: &Path,
     ) -> Result<()> {
-        let trash = remove_conversion(dir, &self.ks).into_dbus()?;
+        let trash = discard_conversion(dir, &self.ks).into_dbus()?;
         // Removing the old data can take minutes, so do it in a
         // separate thread.
         tokio::task::spawn_blocking(move || {
@@ -1982,16 +1982,16 @@ mod tests {
         Ok(())
     }
 
-    // RemoveConversion discards an interrupted conversion without
+    // DiscardConversion discards an interrupted conversion without
     // touching the directory it was converting.
     #[tokio::test]
-    async fn test_remove_conversion() -> Result<()> {
+    async fn test_discard_conversion() -> Result<()> {
         let Some(mntpoint) = get_mntpoint()? else { return Ok(()) };
 
         let srv = TestService::start().await?;
         let proxy = srv.proxy().await?;
 
-        let dir = TempDir::with_prefix_in("remove-conversion", &mntpoint)?;
+        let dir = TempDir::with_prefix_in("discard-conversion", &mntpoint)?;
         let dir_str = dir.path().to_str().unwrap();
         let canon = std::fs::canonicalize(dir.path())?;
         std::fs::write(dir.path().join("file.txt"), "hello")?;
@@ -2007,7 +2007,7 @@ mod tests {
         let job = ConvertJob::start(dir.path(), &protector, protector_key, &ks)?;
 
         // A running conversion cannot be discarded, it must be stopped first
-        assert!(proxy.remove_conversion(dir_str).await.is_err());
+        assert!(proxy.discard_conversion(dir_str).await.is_err());
 
         job.cancel()?;
         assert!(job.wait().is_err());
@@ -2017,10 +2017,10 @@ mod tests {
         assert_eq!(expect_str(conv, "status")?, "interrupted");
 
         // Now it can be discarded
-        proxy.remove_conversion(dir_str).await?;
+        proxy.discard_conversion(dir_str).await?;
 
         // Now the conversion is gone
-        assert!(proxy.remove_conversion(dir_str).await.is_err());
+        assert!(proxy.discard_conversion(dir_str).await.is_err());
         let list = proxy.list_conversions().await?;
         assert!(find_conversion(&list, &canon).is_none());
 
@@ -2537,7 +2537,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(dir.path().join("file.txt"))?, "hello");
 
         // Discard it so the test leaves nothing behind
-        proxy.remove_conversion(dir_str).await?;
+        proxy.discard_conversion(dir_str).await?;
         let status = proxy.get_dir_status(dir_str).await?;
         assert!(!status.contains_key("conversion"));
 
@@ -2591,7 +2591,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(dir.path().join("file.txt"))?, "hello");
 
         // Discard it so the test leaves nothing behind
-        proxy.remove_conversion(dir_str).await?;
+        proxy.discard_conversion(dir_str).await?;
 
         Ok(())
     }

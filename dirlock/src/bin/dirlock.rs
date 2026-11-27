@@ -80,7 +80,7 @@ enum AdminCommand {
     ImportMasterKey(ImportMasterKeyArgs),
     FscryptEnabled(FscryptEnabledArgs),
     Cleanup(CleanupArgs),
-    RemoveConversion(RemoveConversionArgs),
+    DiscardConversion(DiscardConversionArgs),
 }
 
 #[derive(FromArgs)]
@@ -444,10 +444,10 @@ struct CleanupArgs {
 }
 
 #[derive(FromArgs)]
-#[argh(subcommand, name = "remove-conversion")]
-/// Remove an interrupted conversion, leaving the original data intact
-struct RemoveConversionArgs {
-    /// directory whose conversion is to be removed
+#[argh(subcommand, name = "discard-conversion")]
+/// Discard an interrupted conversion, leaving the original data intact
+struct DiscardConversionArgs {
+    /// directory whose conversion is to be discarded
     #[argh(positional)]
     dir: PathBuf,
 }
@@ -1206,12 +1206,12 @@ fn cmd_cleanup(args: &CleanupArgs) -> Result<()> {
     Ok(())
 }
 
-fn cmd_remove_conversion(args: &RemoveConversionArgs, ks: &Keystore) -> Result<()> {
-    let trash = dirlock::convert::remove_conversion(&args.dir, ks)?;
+fn cmd_discard_conversion(args: &DiscardConversionArgs, ks: &Keystore) -> Result<()> {
+    let trash = dirlock::convert::discard_conversion(&args.dir, ks)?;
     if let Err(e) = trash.purge() {
         eprintln!("Warning: failed to remove the old data: {e}");
     }
-    println!("Conversion removed");
+    println!("Conversion discarded");
     Ok(())
 }
 
@@ -1337,7 +1337,7 @@ fn main() -> Result<()> {
             AdminCommand::ImportMasterKey(_) => cmd_import_master_key(&ks),
             AdminCommand::FscryptEnabled(args) => cmd_fscrypt_enabled(args),
             AdminCommand::Cleanup(args) => cmd_cleanup(args),
-            AdminCommand::RemoveConversion(args) => cmd_remove_conversion(args, &ks),
+            AdminCommand::DiscardConversion(args) => cmd_discard_conversion(args, &ks),
         },
     }
 }

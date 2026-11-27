@@ -180,7 +180,7 @@
     </method>
 
     <!--
-        RemoveConversion:
+        DiscardConversion:
         @dir: Path to a directory with an interrupted conversion.
 
         Discard a conversion and remove any temporary data used by it,
@@ -194,7 +194,7 @@
         The directory itself is not modified and keeps its original
         unencrypted data.
     -->
-    <method name="RemoveConversion">
+    <method name="DiscardConversion">
       <arg name="dir" type="s" direction="in"/>
     </method>
 

@@ -407,7 +407,7 @@ impl ConvertJob {
     }
 
     /// Cancel the operation, leaving the conversion interrupted so it
-    /// can be resumed later. Use [`remove_conversion()`] to discard it
+    /// can be resumed later. Use [`discard_conversion()`] to discard it
     /// altogether.
     pub fn cancel(&self) -> Result<()> {
         self.cloner.cancel()
@@ -675,16 +675,16 @@ impl ConvertDb {
     }
 }
 
-/// Remove the conversion of `dir`. The source directory is never
+/// Discard the conversion of `dir`. The source directory is never
 /// touched and remains intact.
 ///
-/// Only an interrupted conversion can be removed, a running one has
+/// Only an interrupted conversion can be discarded, a running one has
 /// to be cancelled first.
 ///
 /// Like [`ConvertJob::commit()`] this is a quick operation and it
 /// returns as soon as the encrypted copy has been trashed. The caller
 /// must purge the returned [`TrashedData`] when it can afford to block.
-pub fn remove_conversion(dir: &Path, ks: &Keystore) -> Result<TrashedData> {
+pub fn discard_conversion(dir: &Path, ks: &Keystore) -> Result<TrashedData> {
     let dirs = ConvertJob::get_src_dir_data(dir)?;
     if ! dirs.base.exists() {
         bail!("There is no conversion for {}", dirs.src.display());
