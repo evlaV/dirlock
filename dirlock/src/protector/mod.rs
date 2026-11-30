@@ -129,11 +129,14 @@ impl std::str::FromStr for ProtectorId {
 /// An enum of the existing protector types
 // The order is used to decide which protector to use first in the
 // cases where the user didn't select a specific one (notably PAM).
+// FIDO2 goes first because a plugged-in token indicates intent to use
+// it. TPM2 goes last because an authentication failure increases
+// the lockout counter.
 #[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd)]
 pub enum ProtectorType {
     Fido2,
-    Tpm2,
     Password,
+    Tpm2,
 }
 
 const PROTECTOR_TYPE_NAMES: &[(&str, ProtectorType, &str)] = &[
