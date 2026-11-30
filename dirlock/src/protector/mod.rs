@@ -425,6 +425,25 @@ mod tests {
     }
 
     #[test]
+    fn test_empty_password() -> Result<()> {
+        let opts = || ProtectorOptsBuilder::new()
+            .with_type(Some(ProtectorType::Password))
+            .with_kdf_iter(std::num::NonZeroU32::new(1))
+            .with_name(String::from("test"))
+            .build();
+        let protkey = ProtectorKey::new_random();
+
+        // A protector cannot be created with an empty password
+        assert!(Protector::new(opts()?, protkey.clone(), b"").is_err());
+
+        // And its password cannot be changed to an empty one
+        let mut prot = Protector::new(opts()?, protkey.clone(), b"1234")?;
+        assert!(prot.wrap_key(protkey, b"").is_err());
+        assert!(prot.unwrap_key(b"1234")?.is_some());
+        Ok(())
+    }
+
+    #[test]
     fn test_protectors() -> Result<()> {
         crate::init()?;
         let tpm = tpm2::tests::Swtpm::new()?;

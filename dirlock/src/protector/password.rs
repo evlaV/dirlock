@@ -75,6 +75,7 @@ impl ProtectorBackend for PasswordProtector {
 
     /// Wraps `prot_key` with `pass`. This generates new random values for IV and Salt.
     fn wrap_key(&mut self, mut prot_key: ProtectorKey, pass: &[u8]) -> Result<()> {
+        anyhow::ensure!(!pass.is_empty(), "The password cannot be empty");
         self.iv.randomize();
         self.salt.randomize();
         let enc_key = Aes256Key::new_from_password(pass, &self.salt, &self.kdf);

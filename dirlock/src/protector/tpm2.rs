@@ -198,6 +198,7 @@ impl ProtectorBackend for Tpm2Protector {
 
     /// Wraps `prot_key` with `pass`. This generates a new random Salt.
     fn wrap_key(&mut self, mut prot_key: ProtectorKey, pass: &[u8]) -> Result<()> {
+        anyhow::ensure!(!pass.is_empty(), "The TPM2 PIN cannot be empty");
         self.ensure_not_locked()?;
         let mut ctx = self.create_context()?;
         let primary_key = create_primary_key(&mut ctx)?;
