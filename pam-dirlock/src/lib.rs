@@ -241,6 +241,12 @@ fn do_authenticate(pamh: Pam) -> Result<()> {
             b""
         };
 
+        // An empty password means that the user wants to skip this protector
+        if p.protector.needs_password() && pass.is_empty() {
+            log_info(&pamh, format!("protector skipped; user={user} protector={protid}"));
+            continue;
+        }
+
         // If the user entered something that resembles a recovery key, try it first
         if try_recovery_key(&pamh, &homedir, Some(pass))? {
             return Ok(());
@@ -303,6 +309,12 @@ fn do_chauthtok(pamh: Pam, flags: PamFlags) -> Result<()> {
 
         // Get the current password
         let pass = pamlib::get_oldauthtok(&pamh).map(|p| p.to_bytes())?;
+
+        // No protector has an empty password, don't try them
+        if pass.is_empty() {
+            log_notice(&pamh, format!("authentication failure; user={user} error=empty password"));
+            return Err(PamError::AUTH_ERR);
+        }
 
         for p in prots {
             match p.protector.unwrap_key(pass) {
