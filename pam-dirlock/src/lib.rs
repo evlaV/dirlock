@@ -435,6 +435,8 @@ fn do_open_session(pamh: Pam) -> Result<()> {
 fn do_close_session(pamh: Pam) -> Result<()> {
     let ks = Keystore::default();
     let user = get_user(&pamh)?;
+    // TODO: this can fail if the keystore cannot be read by the process
+    // running PAM. It's harmless but it leaves an ugly message in the journal.
     let _homedir = get_home_data(&pamh, user, &ks)?;
     log_info(&pamh, format!("session closed for user {user}"));
     Ok(())
