@@ -114,44 +114,42 @@ mod tests {
     use std::num::NonZeroU32;
     use super::{Kdf, Pbkdf2};
 
-    const PBKDF2_DATA: &[[&str; 5]] = &[
+    const KDF_DATA: &[[&str; 5]] = &[
         [
             "1234", // password
             "vdntwBKZ5ahXJly/1wNhyZzYKS13byCW22Lt/YQgMQE=", // salt
-            "65535", // iterations
+            "pbkdf2,iter=65535", // KDF
             "32", // output length
             "RMHUPAZRCII9HBuA3LvxcUWrdChXqS5J46tOBmNJQkM=", // expected result
         ],
         [
             "3rogOH9HcseUlJP0n2NcYpA7KIcxEtPq", // password
             "zDF2am9A9I3TxPCRuNeTwnbmMtfK9Tgq53Gl8e0fDek=", // salt
-            "1000000", // iterations
+            "pbkdf2,iter=1000000", // KDF
             "64", // output length
             "ZMmGN7V7qj+qtzgZYCtUnaTnX3ICAqAP6rIJvWaEceNVilaWKQ3PofHtie8tRrYOtwVpWxaIbD2SZkyL9QXwlQ==", // expected result
         ],
         [
             "aPQ8jMpc", // password
             "Ig35AsUoPr8=", // salt
-            "50", // iterations
+            "pbkdf2,iter=50", // KDF
             "16", // output length
             "ZdPyXwhKywPAihNOjJtQqg==", // expected result
         ],
     ];
 
     #[test]
-    fn test_pbkdf2() -> Result<()> {
-        for item in PBKDF2_DATA {
+    fn test_kdf() -> Result<()> {
+        for item in KDF_DATA {
             let pass = item[0].as_bytes();
             let salt = BASE64_STANDARD.decode(item[1]).unwrap();
-            let iter = str::parse(item[2]).unwrap();
+            let kdf = str::parse::<Kdf>(item[2]).unwrap();
             let len = str::parse(item[3]).unwrap();
             let expected = BASE64_STANDARD.decode(item[4]).unwrap();
 
             let mut result = vec![0u8; len];
-
-            let kdf = Pbkdf2::new(iter);
             kdf.derive(pass, &salt, &mut result);
-            assert_eq!(result, expected, "PBKDF2 output doesn't match the expected value");
+            assert_eq!(result, expected, "KDF output doesn't match the expected value");
         }
 
         Ok(())
