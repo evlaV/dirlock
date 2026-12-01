@@ -6,6 +6,7 @@
 
 use pbkdf2::pbkdf2_hmac;
 use serde::{Serialize, Deserialize};
+use std::num::NonZeroU32;
 
 /// A key derivation function
 #[derive(Serialize, Deserialize)]
@@ -36,24 +37,24 @@ impl Kdf {
 /// This uses HMAC-SHA512 as its pseudorandom function.
 #[derive(Serialize, Deserialize)]
 pub struct Pbkdf2 {
-    iterations: u32,
+    iterations: NonZeroU32,
 }
 
 impl Default for Pbkdf2 {
     /// Create a PBKDF2 with the default parameters
     fn default() -> Self {
-        Self { iterations: 1000000 }
+        Self::new(NonZeroU32::new(1000000).unwrap())
     }
 }
 
 impl Pbkdf2 {
-    pub fn new(iterations: u32) -> Self {
+    pub fn new(iterations: NonZeroU32) -> Self {
         Self { iterations }
     }
 
     /// Derive a password using a salt
     pub fn derive(&self, pass: &[u8], salt: &[u8], result: &mut [u8]) {
-        pbkdf2_hmac::<sha2::Sha512>(pass, salt, self.iterations, result);
+        pbkdf2_hmac::<sha2::Sha512>(pass, salt, self.iterations.get(), result);
     }
 }
 

@@ -145,7 +145,7 @@ impl Tpm2Protector {
     /// Creates a new [`Tpm2Protector`] that wraps a [`ProtectorKey`] with a password.
     pub fn new(opts: Tpm2Opts, prot_key: ProtectorKey, pass: &[u8]) -> Result<Self> {
         let kdf = if let Some(kdf_iter) = opts.kdf_iter {
-            Kdf::Pbkdf2(Pbkdf2::new(kdf_iter.into()))
+            Kdf::Pbkdf2(Pbkdf2::new(kdf_iter))
         } else {
             Kdf::default()
         };
