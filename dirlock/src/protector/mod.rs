@@ -431,7 +431,6 @@ mod tests {
     fn test_empty_password() -> Result<()> {
         let opts = || ProtectorOptsBuilder::new()
             .with_type(Some(ProtectorType::Password))
-            .with_kdf_iter(std::num::NonZeroU32::new(1))
             .with_name(String::from("test"))
             .build();
         let protkey = ProtectorKey::new_random();

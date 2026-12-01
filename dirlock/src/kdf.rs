@@ -43,7 +43,13 @@ pub struct Pbkdf2 {
 impl Default for Pbkdf2 {
     /// Create a PBKDF2 with the default parameters
     fn default() -> Self {
-        Self::new(NonZeroU32::new(1000000).unwrap())
+        const ITER : NonZeroU32 = if cfg!(test) {
+            // Use 1 iteration for tests in order to make them faster.
+            NonZeroU32::new(1).unwrap()
+        } else {
+            NonZeroU32::new(1000000).unwrap()
+        };
+        Self::new(ITER)
     }
 }
 

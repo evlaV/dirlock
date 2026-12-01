@@ -41,7 +41,6 @@ fn get_mntpoint() -> Result<Option<PathBuf>> {
 fn make_test_protector(ks: &Keystore) -> Result<(Protector, ProtectorKey)> {
     let opts = ProtectorOptsBuilder::new()
         .with_name("test".into())
-        .with_kdf_iter(std::num::NonZeroU32::new(1))
         .build()?;
     crate::create_protector(opts, b"pass", CreateOpts::CreateAndSave, ks)
 }
