@@ -9,7 +9,7 @@ pub mod convert;
 pub(crate) mod crypto;
 pub(crate) mod fscrypt;
 pub(crate) mod inject;
-pub(crate) mod kdf;
+pub mod kdf;
 mod keystore;
 pub mod modhex;
 pub mod policy;

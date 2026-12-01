@@ -5,7 +5,7 @@
  */
 
 use anyhow::{bail, Result};
-use std::num::NonZeroU32;
+use crate::kdf::Kdf;
 use super::ProtectorType;
 
 pub const PROTECTOR_NAME_MAX_LEN: usize = 128;
@@ -46,7 +46,7 @@ impl ProtectorOpts {
 
 /// Options for password protectors
 pub struct PasswordOpts {
-    pub kdf_iter: Option<NonZeroU32>,
+    pub kdf: Option<Kdf>,
     pub name: String,
     pub uid: Option<u32>,
     pub gid: Option<u32>,
@@ -55,7 +55,7 @@ pub struct PasswordOpts {
 
 /// Options for TPM2 protectors
 pub struct Tpm2Opts {
-    pub kdf_iter: Option<NonZeroU32>,
+    pub kdf: Option<Kdf>,
     pub name: String,
     pub uid: Option<u32>,
     pub gid: Option<u32>,
@@ -75,7 +75,7 @@ pub struct Fido2Opts {
 #[derive(Default)]
 pub struct ProtectorOptsBuilder {
     ptype: Option<ProtectorType>,
-    kdf_iter: Option<NonZeroU32>,
+    kdf: Option<Kdf>,
     name: String,
     tpm2_tcti: Option<String>,
     use_pin: Option<bool>,
@@ -106,9 +106,9 @@ impl ProtectorOptsBuilder {
         self
     }
 
-    /// Sets the number of iterations used in the KDF
-    pub fn with_kdf_iter(mut self, iter: Option<NonZeroU32>) -> Self {
-        self.kdf_iter = iter;
+    /// Sets the KDF used by the protector
+    pub fn with_kdf(mut self, kdf: Option<Kdf>) -> Self {
+        self.kdf = kdf;
         self
     }
 
@@ -142,8 +142,8 @@ impl ProtectorOptsBuilder {
         if self.use_pin.is_some() && ptype != ProtectorType::Fido2 {
             bail!("The 'use PIN' setting is only for FIDO2 protectors");
         }
-        if self.kdf_iter.is_some() && ptype == ProtectorType::Fido2 {
-            bail!("FIDO2 protectors don't support KDF options");
+        if self.kdf.is_some() && ptype == ProtectorType::Fido2 {
+            bail!("FIDO2 protectors don't use a KDF");
         }
         let (uid, gid) = if let Some(user) = self.user {
             let Some(entry) = nix::unistd::User::from_name(&user)? else {
@@ -156,7 +156,7 @@ impl ProtectorOptsBuilder {
         match ptype {
             ProtectorType::Tpm2 => {
                 Ok(ProtectorOpts::Tpm2(Tpm2Opts {
-                    kdf_iter: self.kdf_iter,
+                    kdf: self.kdf,
                     tpm2_tcti: self.tpm2_tcti,
                     name: self.name,
                     uid, gid,
@@ -164,7 +164,7 @@ impl ProtectorOptsBuilder {
             },
             ProtectorType::Password => {
                 Ok(ProtectorOpts::Password(PasswordOpts {
-                    kdf_iter: self.kdf_iter,
+                    kdf: self.kdf,
                     name: self.name,
                     uid, gid,
                 }))

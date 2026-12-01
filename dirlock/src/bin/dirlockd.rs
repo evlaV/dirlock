@@ -11,7 +11,6 @@ use zbus::fdo::Error;
 use zeroize::Zeroizing;
 use std::collections::HashMap;
 use std::io::{Read, Write};
-use std::num::NonZeroU32;
 use std::os::fd::AsFd;
 use std::path::Path;
 use std::str::FromStr;
@@ -45,6 +44,7 @@ use dirlock::{
         ensure_not_filesystem_root,
         list_all_conversions,
     },
+    kdf::Kdf,
     protector::{
         Protector,
         ProtectorId,
@@ -61,10 +61,9 @@ const DIRLOCK_DBUS_SERVICE: &str = "com.valvesoftware.Dirlock1";
 const FILES_BUSY_FLAG: &str = "files-busy";
 const OTHER_USERS_FLAG: &str = "other-users";
 
-/// When running tests, default to 1 KDF iteration in order to make
-/// them faster. Otherwise, use the defaults (None).
-const DEFAULT_KDF_ITER : Option<NonZeroU32> = if cfg!(test) {
-    Some(NonZeroU32::new(1).unwrap())
+/// Use the fastest KDF for tests.
+const DEFAULT_KDF : Option<Kdf> = if cfg!(test) {
+    Some(Kdf::fastest())
 } else {
     None
 };
@@ -440,7 +439,7 @@ fn do_create_protector(
     let (prot, _) = ProtectorOptsBuilder::new()
         .with_type(Some(ptype))
         .with_name(name.to_string())
-        .with_kdf_iter(DEFAULT_KDF_ITER)
+        .with_kdf(DEFAULT_KDF)
         .build()
         .and_then(|opts| {
             let create = dirlock::CreateOpts::CreateAndSave;
@@ -1937,7 +1936,7 @@ mod tests {
         let ks = srv.keystore();
         let opts = ProtectorOptsBuilder::new()
             .with_name("test".into())
-            .with_kdf_iter(DEFAULT_KDF_ITER)
+            .with_kdf(DEFAULT_KDF)
             .build()?;
         let (protector, protector_key) =
             dirlock::create_protector(opts, b"pass", dirlock::CreateOpts::CreateAndSave, &ks)?;
@@ -1999,7 +1998,7 @@ mod tests {
         let ks = srv.keystore();
         let opts = ProtectorOptsBuilder::new()
             .with_name("test".into())
-            .with_kdf_iter(DEFAULT_KDF_ITER)
+            .with_kdf(DEFAULT_KDF)
             .build()?;
         let (protector, protector_key) =
             dirlock::create_protector(opts, b"pass", dirlock::CreateOpts::CreateAndSave, &ks)?;
@@ -2056,7 +2055,7 @@ mod tests {
         let ks = srv.keystore();
         let opts = ProtectorOptsBuilder::new()
             .with_name("test".into())
-            .with_kdf_iter(DEFAULT_KDF_ITER)
+            .with_kdf(DEFAULT_KDF)
             .build()?;
         let (protector, protector_key) =
             dirlock::create_protector(opts, b"pass", dirlock::CreateOpts::CreateAndSave, &ks)?;

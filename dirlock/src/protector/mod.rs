@@ -289,9 +289,11 @@ impl cmp::Eq for Protector { }
 mod tests {
     use crate::crypto::{AesIv, Hmac};
     use crate::fscrypt::PolicyKeyId;
+    use crate::kdf::{Kdf, Pbkdf2};
     use opts::ProtectorOptsBuilder;
     use rand::{RngCore, rngs::OsRng};
     use serde_with::{serde_as, base64::Base64};
+    use std::num::NonZeroU32;
     use super::*;
 
     // This is a helper type since ProtectorKey does not have a serializer
@@ -477,9 +479,10 @@ mod tests {
                 OsRng.fill_bytes(&mut pass);
 
                 // Change the number of iterations in each test.
+                let iter = NonZeroU32::new((i * 50) as u32).unwrap();
                 let opts = ProtectorOptsBuilder::new()
                     .with_type(Some(ptype))
-                    .with_kdf_iter(std::num::NonZeroU32::new((i * 50) as u32))
+                    .with_kdf(Some(Kdf::Pbkdf2(Pbkdf2::new(iter))))
                     .with_name(format!("test {i}, type {ptype}"))
                     .with_tpm2_tcti(tcti_conf.clone())
                     .build().unwrap();

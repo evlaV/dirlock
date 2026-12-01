@@ -14,7 +14,6 @@ use {
     anyhow::anyhow,
     crate::config::Config,
     crate::crypto::Aes256Key,
-    crate::kdf::Pbkdf2,
     std::cell::OnceCell,
     std::str::FromStr,
     tss_esapi::{
@@ -144,11 +143,7 @@ impl ProtectorBackend for Tpm2Protector {
 impl Tpm2Protector {
     /// Creates a new [`Tpm2Protector`] that wraps a [`ProtectorKey`] with a password.
     pub fn new(opts: Tpm2Opts, prot_key: ProtectorKey, pass: &[u8]) -> Result<Self> {
-        let kdf = if let Some(kdf_iter) = opts.kdf_iter {
-            Kdf::Pbkdf2(Pbkdf2::new(kdf_iter))
-        } else {
-            Kdf::default()
-        };
+        let kdf = opts.kdf.unwrap_or_default();
         let tcti = match opts.tpm2_tcti {
             Some(c) => OnceCell::from(c),
             None => OnceCell::new(),

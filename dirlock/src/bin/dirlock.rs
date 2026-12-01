@@ -7,7 +7,6 @@
 use anyhow::{bail, Result};
 use argh::FromArgs;
 use std::io::{self, ErrorKind, Write};
-use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use dirlock::{
     CreateOpts,
@@ -21,6 +20,7 @@ use dirlock::{
     PolicyProtectors,
     RemovalStatusFlags,
     RemoveKeyUsers,
+    kdf::Kdf,
     policy::PolicyKey,
     protector::{
         Protector,
@@ -297,9 +297,9 @@ struct ProtectorCreateArgs {
     /// protector name
     #[argh(option)]
     name: String,
-    /// iterations for the key derivation function (default: auto)
+    /// key derivation function (default: auto)
     #[argh(option)]
-    kdf_iter: Option<NonZeroU32>,
+    kdf: Option<Kdf>,
     /// whether to require a PIN / password (default: true)
     #[argh(option)]
     use_pin: Option<bool>,
@@ -464,10 +464,9 @@ struct StatusArgs {
     dir: Option<PathBuf>,
 }
 
-/// When running tests, default to 1 KDF iteration in order to make
-/// them faster. Otherwise, use the defaults (None).
-const DEFAULT_KDF_ITER : Option<NonZeroU32> = if cfg!(test) {
-    Some(NonZeroU32::new(1).unwrap())
+/// Use the fastest KDF for tests.
+const DEFAULT_KDF : Option<Kdf> = if cfg!(test) {
+    Some(Kdf::fastest())
 } else {
     None
 };
@@ -666,7 +665,7 @@ fn get_or_create_protector(
         let opts = ProtectorOptsBuilder::new()
             .with_type(type_)
             .with_name(name)
-            .with_kdf_iter(DEFAULT_KDF_ITER)
+            .with_kdf(DEFAULT_KDF)
             .with_user(user.map(str::to_owned))
             .build()?;
         let pass = read_new_password_for_protector(opts.get_type())?;
@@ -961,7 +960,7 @@ fn cmd_policy_remove_protector(args: &PolicyRemoveProtectorArgs, ks: &Keystore) 
 fn cmd_create_protector(args: &ProtectorCreateArgs, ks: &Keystore) -> Result<()> {
     let opts = ProtectorOptsBuilder::new()
         .with_type(Some(args.type_))
-        .with_kdf_iter(args.kdf_iter.or(DEFAULT_KDF_ITER))
+        .with_kdf(args.kdf.clone().or(DEFAULT_KDF))
         .with_use_pin(args.use_pin)
         .with_name(args.name.clone())
         .with_user(args.user.clone())
@@ -1142,7 +1141,7 @@ fn cmd_import_master_key(ks: &Keystore) -> Result<()> {
     let opts = ProtectorOptsBuilder::new()
         .with_name(String::from("Restored key"))
         .with_type(Some(ProtectorType::Password))
-        .with_kdf_iter(DEFAULT_KDF_ITER)
+        .with_kdf(DEFAULT_KDF)
         .build()?;
     let pass = read_new_password_for_protector(opts.get_type())?;
     let (protector, protector_key) = dirlock::create_protector(opts, pass.as_bytes(), CreateOpts::CreateAndSave, ks)?;
@@ -1173,7 +1172,7 @@ fn cmd_tpm2_test(ks: &Keystore) -> Result<()> {
     let opts = ProtectorOptsBuilder::new()
         .with_name(String::from(pass))
         .with_type(Some(ProtectorType::Tpm2))
-        .with_kdf_iter(NonZeroU32::new(1))
+        .with_kdf(Some(Kdf::fastest()))
         .build()?;
     let (protector, protector_key) =
         dirlock::create_protector(opts, pass.as_bytes(), CreateOpts::CreateOnly, ks)?;
@@ -1375,7 +1374,7 @@ mod tests {
         cmd_create_protector(&ProtectorCreateArgs {
             type_: ProtectorType::Password,
             name: name.into(),
-            kdf_iter: NonZeroU32::new(1),
+            kdf: Some(Kdf::fastest()),
             use_pin: None,
             user: None,
         }, ks)?;

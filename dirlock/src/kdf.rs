@@ -4,12 +4,13 @@
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
+use anyhow::bail;
 use pbkdf2::pbkdf2_hmac;
 use serde::{Serialize, Deserialize};
 use std::num::NonZeroU32;
 
 /// A key derivation function
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Clone, PartialEq)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum Kdf {
     Pbkdf2(Pbkdf2),
@@ -22,6 +23,19 @@ impl Default for Kdf {
     }
 }
 
+impl std::str::FromStr for Kdf {
+    type Err = anyhow::Error;
+    /// Create a KDF from a string (like "pbkdf2,iter=100000")
+    fn from_str(s: &str) -> anyhow::Result<Self> {
+        let (ptype, params) = s.split_once(',').unwrap_or((s, ""));
+        let kdf = match ptype {
+            "pbkdf2" => Kdf::Pbkdf2(str::parse(params)?),
+            _ => bail!("invalid KDF type: '{ptype}'"),
+        };
+        Ok(kdf)
+    }
+}
+
 impl Kdf {
     /// Derive a password using a salt
     pub fn derive(&self, pass: &[u8], salt: &[u8], result: &mut [u8]) {
@@ -29,13 +43,18 @@ impl Kdf {
             Kdf::Pbkdf2(f) => f.derive(pass, salt, result)
         }
     }
+
+    /// Create the fastest possible KDF. Useful where security is not important
+    pub const fn fastest() -> Self {
+        Kdf::Pbkdf2(Pbkdf2::fastest())
+    }
 }
 
 
 /// The PBKDF2 key derivation function.
 ///
 /// This uses HMAC-SHA512 as its pseudorandom function.
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Clone, PartialEq)]
 pub struct Pbkdf2 {
     iterations: NonZeroU32,
 }
@@ -43,19 +62,43 @@ pub struct Pbkdf2 {
 impl Default for Pbkdf2 {
     /// Create a PBKDF2 with the default parameters
     fn default() -> Self {
-        const ITER : NonZeroU32 = if cfg!(test) {
-            // Use 1 iteration for tests in order to make them faster.
-            NonZeroU32::new(1).unwrap()
+        const ITER : NonZeroU32 = NonZeroU32::new(1000000).unwrap();
+        if cfg!(test) {
+            Self::fastest()
         } else {
-            NonZeroU32::new(1000000).unwrap()
-        };
-        Self::new(ITER)
+            Self::new(ITER)
+        }
+    }
+}
+
+impl std::str::FromStr for Pbkdf2 {
+    type Err = anyhow::Error;
+    /// Create a Pbkdf2 from a string of options ("iter=N")
+    fn from_str(s: &str) -> anyhow::Result<Self> {
+        let mut kdf = Pbkdf2::default();
+        for p in s.split(',') {
+            if let Some((key, value)) = p.split_once('=') {
+                match key {
+                    "iter" => kdf.iterations = str::parse(value)?,
+                    _ => bail!("unknown PBKDF2 param: '{key}'"),
+                }
+            } else if !p.is_empty() {
+                bail!("invalid PBKDF2 param: '{p}'");
+            }
+        }
+        Ok(kdf)
     }
 }
 
 impl Pbkdf2 {
-    pub fn new(iterations: NonZeroU32) -> Self {
+    pub const fn new(iterations: NonZeroU32) -> Self {
         Self { iterations }
+    }
+
+    /// Create the fastest possible KDF. Useful where security is not important
+    pub const fn fastest() -> Self {
+        const ITER : NonZeroU32 = NonZeroU32::new(1).unwrap();
+        Pbkdf2::new(ITER)
     }
 
     /// Derive a password using a salt
@@ -68,7 +111,8 @@ impl Pbkdf2 {
 mod tests {
     use anyhow::Result;
     use base64::prelude::*;
-    use super::Pbkdf2;
+    use std::num::NonZeroU32;
+    use super::{Kdf, Pbkdf2};
 
     const PBKDF2_DATA: &[[&str; 5]] = &[
         [
@@ -108,6 +152,30 @@ mod tests {
             let kdf = Pbkdf2::new(iter);
             kdf.derive(pass, &salt, &mut result);
             assert_eq!(result, expected, "PBKDF2 output doesn't match the expected value");
+        }
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_kdf_from_str() -> Result<()> {
+        let pbkdf2 = |n| Kdf::Pbkdf2(Pbkdf2::new(NonZeroU32::new(n).unwrap()));
+        let valid = [
+            ("pbkdf2", Kdf::Pbkdf2(Pbkdf2::default())),
+            ("pbkdf2,", Kdf::Pbkdf2(Pbkdf2::default())),
+            ("pbkdf2,iter=5", pbkdf2(5)),
+            ("pbkdf2,iter=12,", pbkdf2(12)),
+        ];
+        for (s, expected) in valid {
+            assert!(str::parse::<Kdf>(s)? == expected, "Unexpected result when parsing KDF '{s}'");
+        }
+
+        let invalid = [
+            "PBKDF2", "pbkdf2,iter", "pbkdf2,iter=", " pbkdf2,iter=8", "pbkdf2,iter=50 ",
+            "pbkdf2,iter=0", "pbkdf2,iter=-1", "pbkdf2,iter=abc", "pbkdf2,foo=1", "", "foo",
+        ];
+        for s in invalid {
+            assert!(str::parse::<Kdf>(s).is_err(), "Unexpected success when parsing KDF '{s}'");
         }
 
         Ok(())

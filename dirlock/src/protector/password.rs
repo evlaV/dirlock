@@ -7,7 +7,7 @@
 use anyhow::Result;
 use serde::{Serialize, Deserialize};
 use serde_with::{serde_as, base64::Base64};
-use crate::kdf::{Kdf, Pbkdf2};
+use crate::kdf::Kdf;
 
 use crate::{
     Host,
@@ -45,11 +45,7 @@ pub struct PasswordProtector {
 impl PasswordProtector {
     /// Creates a new [`PasswordProtector`] that wraps a [`ProtectorKey`] with a password.
     pub fn new(opts: PasswordOpts, prot_key: ProtectorKey, pass: &[u8]) -> Result<Self> {
-        let kdf = if let Some(kdf_iter) = opts.kdf_iter {
-            Kdf::Pbkdf2(Pbkdf2::new(kdf_iter))
-        } else {
-            Kdf::default()
-        };
+        let kdf = opts.kdf.unwrap_or_default();
         let mut prot = PasswordProtector { kdf, name: opts.name, ..Default::default() };
         prot.wrap_key(prot_key, pass)?;
         Ok(prot)
