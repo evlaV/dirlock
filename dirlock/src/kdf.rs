@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
-use anyhow::bail;
+use anyhow::{bail, Result};
 use pbkdf2::pbkdf2_hmac;
 use serde::{Serialize, Deserialize};
 use std::num::NonZeroU32;
@@ -26,7 +26,7 @@ impl Default for Kdf {
 impl std::str::FromStr for Kdf {
     type Err = anyhow::Error;
     /// Create a KDF from a string (like "pbkdf2,iter=100000")
-    fn from_str(s: &str) -> anyhow::Result<Self> {
+    fn from_str(s: &str) -> Result<Self> {
         let (ptype, params) = s.split_once(',').unwrap_or((s, ""));
         let kdf = match ptype {
             "pbkdf2" => Kdf::Pbkdf2(str::parse(params)?),
@@ -38,9 +38,9 @@ impl std::str::FromStr for Kdf {
 
 impl Kdf {
     /// Derive a password using a salt
-    pub fn derive(&self, pass: &[u8], salt: &[u8], result: &mut [u8]) {
+    pub fn derive(&self, pass: &[u8], salt: &[u8], result: &mut [u8]) -> Result<()> {
         match self {
-            Kdf::Pbkdf2(f) => f.derive(pass, salt, result)
+            Kdf::Pbkdf2(f) => f.derive(pass, salt, result),
         }
     }
 
@@ -74,7 +74,7 @@ impl Default for Pbkdf2 {
 impl std::str::FromStr for Pbkdf2 {
     type Err = anyhow::Error;
     /// Create a Pbkdf2 from a string of options ("iter=N")
-    fn from_str(s: &str) -> anyhow::Result<Self> {
+    fn from_str(s: &str) -> Result<Self> {
         let mut kdf = Pbkdf2::default();
         for p in s.split(',') {
             if let Some((key, value)) = p.split_once('=') {
@@ -102,8 +102,9 @@ impl Pbkdf2 {
     }
 
     /// Derive a password using a salt
-    pub fn derive(&self, pass: &[u8], salt: &[u8], result: &mut [u8]) {
+    pub fn derive(&self, pass: &[u8], salt: &[u8], result: &mut [u8]) -> Result<()> {
         pbkdf2_hmac::<sha2::Sha512>(pass, salt, self.iterations.get(), result);
+        Ok(())
     }
 }
 
@@ -148,7 +149,7 @@ mod tests {
             let expected = BASE64_STANDARD.decode(item[4]).unwrap();
 
             let mut result = vec![0u8; len];
-            kdf.derive(pass, &salt, &mut result);
+            kdf.derive(pass, &salt, &mut result)?;
             assert_eq!(result, expected, "KDF output doesn't match the expected value");
         }
 

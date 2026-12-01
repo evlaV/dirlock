@@ -199,7 +199,7 @@ impl ProtectorBackend for Tpm2Protector {
         let primary_key = create_primary_key(&mut ctx)?;
         let salt = Salt::new_random();
         let iv = AesIv::new_random();
-        let (auth, enc_key) = derive_auth_value_and_key(pass, &salt, &self.kdf);
+        let (auth, enc_key) = derive_auth_value_and_key(pass, &salt, &self.kdf)?;
         let hmac = enc_key.encrypt(&iv, prot_key.secret_mut());
         let (public, private) = {
             let (pb, pv) = seal_data(ctx, primary_key, prot_key.secret(), auth)?;
@@ -224,7 +224,7 @@ impl ProtectorBackend for Tpm2Protector {
         match (&self.iv, &self.hmac) {
             // v2 protector: unseal and decrypt
             (Some(iv), Some(hmac)) => {
-                let (auth, enc_key) = derive_auth_value_and_key(pass, &self.salt, &self.kdf);
+                let (auth, enc_key) = derive_auth_value_and_key(pass, &self.salt, &self.kdf)?;
                 let Ok(data) = unseal_data(ctx, primary_key, public, private, auth) else {
                     self.ensure_not_locked()?;
                     return Ok(None);
@@ -241,7 +241,7 @@ impl ProtectorBackend for Tpm2Protector {
             },
             // v1 protector: unseal only
             (None, None) => {
-                let auth = derive_auth_value_v1(pass, &self.salt, &self.kdf);
+                let auth = derive_auth_value_v1(pass, &self.salt, &self.kdf)?;
                 let Ok(data) = unseal_data(ctx, primary_key, public, private, auth) else {
                     self.ensure_not_locked()?;
                     return Ok(None);
@@ -329,23 +329,23 @@ fn tpm_private_unmarshall(data: &[u8]) -> Result<Private> {
 
 /// Derive the TPM authentication value and encryption key from a password and a salt
 #[cfg(feature = "tpm2")]
-fn derive_auth_value_and_key(pass: &[u8], salt: &Salt, kdf: &Kdf) -> (Auth, Aes256Key) {
+fn derive_auth_value_and_key(pass: &[u8], salt: &Salt, kdf: &Kdf) -> Result<(Auth, Aes256Key)> {
     let mut data = zeroize::Zeroizing::new([0u8; 64]);
-    kdf.derive(pass, &salt.0, data.as_mut());
+    kdf.derive(pass, &salt.0, data.as_mut())?;
     // After the password is passed to the KDF we get a 512 bit key
     // that we split in two: 256 bits for TPM authentication
     // and 256 bits for encrypting the protector key.
     let auth = Auth::try_from(&data[0..32]).unwrap();
     let key = Aes256Key::try_from(&data[32..64]).unwrap();
-    (auth, key)
+    Ok((auth, key))
 }
 
 /// For v1 protectors, derive the TPM authentication value only
 #[cfg(feature = "tpm2")]
-fn derive_auth_value_v1(pass: &[u8], salt: &Salt, kdf: &Kdf) -> Auth {
+fn derive_auth_value_v1(pass: &[u8], salt: &Salt, kdf: &Kdf) -> Result<Auth> {
     let mut data = zeroize::Zeroizing::new([0u8; 64]);
-    kdf.derive(pass, &salt.0, data.as_mut());
-    Auth::try_from(data.as_ref()).unwrap()
+    kdf.derive(pass, &salt.0, data.as_mut())?;
+    Ok(Auth::try_from(data.as_ref()).unwrap())
 }
 
 /// Create the primary key that we'll use to encrypt the actual data.

@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
+use anyhow::Result;
 use crate::kdf::Kdf;
 use ctr::cipher::{KeyIvInit, StreamCipher};
 use hmac::Mac;
@@ -54,10 +55,10 @@ impl Aes256Key {
     }
 
     /// Generates a new key from `pass` and `salt` using a KDF
-    pub fn new_from_password(pass: &[u8], salt: &Salt, kdf: &Kdf) -> Self {
+    pub fn new_from_password(pass: &[u8], salt: &Salt, kdf: &Kdf) -> Result<Self> {
         let mut key = Aes256Key::default();
-        kdf.derive(pass, &salt.0, key.secret_mut());
-        key
+        kdf.derive(pass, &salt.0, key.secret_mut())?;
+        Ok(key)
     }
 
     /// Stretches this key into two new keys of the same size using HKDF

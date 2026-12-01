@@ -74,7 +74,7 @@ impl ProtectorBackend for PasswordProtector {
         anyhow::ensure!(!pass.is_empty(), "The password cannot be empty");
         self.iv.randomize();
         self.salt.randomize();
-        let enc_key = Aes256Key::new_from_password(pass, &self.salt, &self.kdf);
+        let enc_key = Aes256Key::new_from_password(pass, &self.salt, &self.kdf)?;
         self.hmac = enc_key.encrypt(&self.iv, prot_key.secret_mut());
         self.wrapped_key = *prot_key.secret();
         Ok(())
@@ -83,7 +83,7 @@ impl ProtectorBackend for PasswordProtector {
     /// Unwraps a [`ProtectorKey`] with a password.
     fn unwrap_key(&self, pass: &[u8]) -> Result<Option<ProtectorKey>> {
         let mut prot_key = ProtectorKey::from(&self.wrapped_key);
-        let key = Aes256Key::new_from_password(pass, &self.salt, &self.kdf);
+        let key = Aes256Key::new_from_password(pass, &self.salt, &self.kdf)?;
         if key.decrypt(&self.iv, &self.hmac, prot_key.secret_mut()) {
             Ok(Some(prot_key))
         } else {
